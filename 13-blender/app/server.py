@@ -4,6 +4,7 @@ One password (RENDER_PASSWORD) guards everything but /health. One render runs at
 others wait. A file, its settings and its frames live in /work/files/<id>, so a restart goes on
 with the render it cut off.
 """
+import errno
 import hashlib
 import hmac
 import json
@@ -14,6 +15,7 @@ import re
 import secrets
 import shutil
 import signal
+import socket
 import subprocess
 import threading
 import time
@@ -194,14 +196,21 @@ def start(f, asked):
     with lock:
         if f["state"] in ACTIVE:
             raise Refused("This file is already rendering.", 409)
-        # The same settings go on from the frames that are there; others start again.
-        if s != f["settings"] or f["state"] == "done":
-            shutil.rmtree(folder(f) / "frames", ignore_errors=True)
-        (folder(f) / "frames").mkdir(exist_ok=True)
-        (folder(f) / "video.mp4").unlink(missing_ok=True)
-        f.update(settings=s, state="queued", error=None, device=None, took=None)
-        save(f)
-    waiting.put(f["id"])
+        # A Blender that was just stopped must not write into the new render's frames.
+        if running.get("id") == f["id"]:
+            running["proc"].wait()
+        new = {**f, "settings": s, "state": "queued", "run": f.get("run", 0) + 1, "error": None, "device": None, "took": None}
+        try:
+            # The same settings go on from the frames that are there; others start again.
+            if s != f["settings"] or f["state"] == "done":
+                shutil.rmtree(folder(f) / "frames", ignore_errors=True)
+            (folder(f) / "frames").mkdir(exist_ok=True)
+            (folder(f) / "video.mp4").unlink(missing_ok=True)
+            save(new)
+        except OSError as e:
+            raise Refused("The disk is full. Delete files you no longer need, then render again.", 507) from e
+        f.update(new)
+        waiting.put((f["id"], f["run"]))
 
 
 def total(s):
@@ -217,14 +226,15 @@ def explain(log):
     return "Blender stopped before the last frame. The log says why. Render again to go on from the last good frame."
 
 
-def stopped(f):
-    return files.get(f["id"]) is not f or f["state"] == "stopped"
+def over(f, turn):
+    """Whether this render was stopped, deleted, or replaced by a later one of the same file."""
+    return files.get(f["id"]) is not f or f["state"] == "stopped" or f["run"] != turn
 
 
-def run(f, state, make):
-    """Starts a process as this file's step, unless the person stopped it first."""
+def run(f, turn, state, make):
+    """Starts a process as this render's step, unless the person stopped it first."""
     with lock:
-        if stopped(f):
+        if over(f, turn):
             return None
         f["state"] = state
         save(f)
@@ -233,10 +243,10 @@ def run(f, state, make):
     code = proc.wait()
     with lock:
         running.clear()
-        return None if stopped(f) else code
+        return None if over(f, turn) else code
 
 
-def render(f):
+def render(f, turn):
     s, here = f["settings"], folder(f)
     began = f["began"] = time.time()
     with open(here / "log.txt", "w") as log:
@@ -248,7 +258,7 @@ def render(f):
                     path.unlink()
             f["began"], f["had"] = time.time(), len(frames_of(f))
             (here / "render.json").write_text(json.dumps({**s, "keep": keep, "frames": str(here / "frames")}))
-            code = run(f, "rendering", lambda: blender(f, "render_file.py", str(here / "render.json"), stdout=log))
+            code = run(f, turn, "rendering", lambda: blender(f, "render_file.py", str(here / "render.json"), stdout=log))
             if code is None:
                 return
             if code == 0 and len(frames_of(f)) == total(s) and all(finished(p) for p in frames_of(f)):
@@ -258,7 +268,7 @@ def render(f):
         if total(s) > 1:
             fps = Fraction(f["info"]["fps"]).limit_denominator(1001) / s["step"]
             video = here / "video.part.mp4"
-            code = run(f, "encoding", lambda: subprocess.Popen(
+            code = run(f, turn, "encoding", lambda: subprocess.Popen(
                 ["ffmpeg", "-y", "-v", "warning", "-framerate", str(fps), "-pattern_type", "glob", "-i", str(here / "frames" / "f_*.png"),
                  # H.264 needs even sides; the rest makes players show the colors Blender wrote.
                  "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2,scale=out_color_matrix=bt709:out_range=tv", "-c:v", "libx264", "-crf", "16", "-pix_fmt", "yuv420p",
@@ -270,25 +280,30 @@ def render(f):
                 raise Refused("The frames are ready, but the video could not be made. Download the frames instead.")
             video.replace(here / "video.mp4")
     with lock:
-        if not stopped(f):
+        if not over(f, turn):
             f.update(state="done", took=round(time.time() - began))
             save(f)
 
 
 def worker():
     while True:
-        f = files.get(waiting.get())
-        if not f or f["state"] != "queued":
+        ident, turn = waiting.get()
+        f = files.get(ident)
+        if not f or over(f, turn):
             continue
         try:
-            render(f)
+            render(f, turn)
         except Exception as e:  # noqa: BLE001 - one bad file must not end the queue
             if not isinstance(e, Refused):
                 print(f"render {f['id']}: {e!r}", flush=True)
             with lock:
-                if not stopped(f):
-                    f.update(state="failed", error=str(e) if isinstance(e, Refused) else "Something went wrong. Render again to go on from the last good frame.")
-                    save(f)
+                if not over(f, turn):
+                    why = str(e) if isinstance(e, Refused) else explain("no space left") if getattr(e, "errno", None) == errno.ENOSPC else "Something went wrong. Render again to go on from the last good frame."
+                    f.update(state="failed", error=why)
+                    try:
+                        save(f)
+                    except OSError as e2:  # a full disk: the page still shows it
+                        print(f"render {f['id']}: {e2!r}", flush=True)
 
 
 def stop(f):
@@ -345,10 +360,25 @@ def load():
     for f in sorted(files.values(), key=lambda f: f["added"]):
         if f["state"] in ACTIVE:
             f["state"] = "queued"
-            waiting.put(f["id"])
+            waiting.put((f["id"], f["run"]))
 
 
 # ── The web side ──
+
+class Chunks:
+    """A response of unknown length, in HTTP chunks: what a ZIP made on the way out is written to."""
+
+    def __init__(self, out):
+        self.out = out
+
+    def write(self, data):
+        if data:
+            self.out.write(b"%x\r\n" % len(data) + data + b"\r\n")
+        return len(data)
+
+    def flush(self):
+        self.out.flush()
+
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
@@ -359,13 +389,18 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def head(self, status, kind, length=None, extra=()):
+        self.answered = True
         self.send_response(status)
         self.send_header("Content-Type", kind)
         if length is None:
-            self.close_connection = True
-            self.send_header("Connection", "close")
+            self.send_header("Transfer-Encoding", "chunked")
         else:
             self.send_header("Content-Length", str(length))
+        # What is left of a body would be read as the next request.
+        if self.unread:
+            self.close_connection = True
+        if self.close_connection:
+            self.send_header("Connection", "close")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
@@ -400,11 +435,17 @@ class Handler(BaseHTTPRequestHandler):
             value = json.loads(self.rfile.read(length) or b"{}")
         except ValueError:
             raise Refused("That request is not valid JSON.")
+        finally:
+            self.unread = False
         return value if isinstance(value, dict) else {}
 
     def send_file(self, path, kind, name=None, cache=None):
         """With ranges, which Safari needs to play a video and a download needs to go on."""
-        size = path.stat().st_size
+        with open(path, "rb") as fh:
+            self.send_open(fh, kind, name, cache)
+
+    def send_open(self, fh, kind, name, cache):
+        size = os.fstat(fh.fileno()).st_size
         first, last, status = 0, size - 1, 200
         m = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range", ""))
         if m and (m[1] or m[2]) and size:
@@ -425,12 +466,11 @@ class Handler(BaseHTTPRequestHandler):
         self.head(status, kind, last - first + 1, extra)
         if self.command == "HEAD":
             return
-        with open(path, "rb") as fh:
-            fh.seek(first)
-            left = last - first + 1
-            while left > 0 and (chunk := fh.read(min(left, 1 << 20))):
-                self.wfile.write(chunk)
-                left -= len(chunk)
+        fh.seek(first)
+        left = last - first + 1
+        while left > 0 and (chunk := fh.read(min(left, 1 << 20))):
+            self.wfile.write(chunk)
+            left -= len(chunk)
 
     @staticmethod
     def attachment(name):
@@ -457,11 +497,12 @@ class Handler(BaseHTTPRequestHandler):
                 listed = [shown(f) for f in sorted(files.values(), key=lambda f: -f["added"])]
             return self.json({"machine": MACHINE, "free": max(0, shutil.disk_usage(ROOT).free - SPARE), "files": listed})
         if path == "/api/files" and method == "PUT":
-            self.close_connection = True  # a refused upload leaves its body unread
             length = self.headers.get("Content-Length", "")
             if not length.isdigit():
                 raise Refused("The upload must say its size (Content-Length).", 411)
-            return self.json(shown(add(parse_qs(url.query).get("name", [""])[0], int(length), self.rfile)), 201)
+            f = add(parse_qs(url.query).get("name", [""])[0], int(length), self.rfile)
+            self.unread = False
+            return self.json(shown(f), 201)
         m = re.fullmatch(r"/api/files/([0-9a-f]{16})(?:/(render|stop|video\.mp4|image\.png|frames\.zip|preview\.jpg|log\.txt))?", path)
         f = m and files.get(m[1])
         if not f:
@@ -506,13 +547,17 @@ class Handler(BaseHTTPRequestHandler):
         if what == "frames.zip":
             self.head(200, "application/zip", extra=[self.attachment(f"{stem} frames.zip")])
             if self.command != "HEAD":
-                with zipfile.ZipFile(self.wfile, "w", zipfile.ZIP_STORED) as z:
+                with zipfile.ZipFile(Chunks(self.wfile), "w", zipfile.ZIP_STORED) as z:
                     for p in frames:
                         z.write(p, f"{stem}/{p.name[2:]}")
+                # Only a whole ZIP gets its last chunk; without it the browser says the download failed.
+                self.wfile.write(b"0\r\n\r\n")
             return None
         raise Refused("There is nothing here yet.", 404)
 
     def answer(self):
+        self.answered = False
+        self.unread = self.headers.get("Content-Length", "0") != "0" or "Transfer-Encoding" in self.headers
         try:
             self.handle_one()
         except Refused as e:
@@ -522,10 +567,26 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:  # noqa: BLE001 - a file deleted mid-download, and the like
             print(f"{self.command} {urlsplit(self.path).path}: {e!r}", flush=True)
             self.close_connection = True
+            if self.answered:
+                return
             try:
                 self.json({"error": "Something went wrong. Try again."}, 500)
             except OSError:
                 pass
+        if self.unread and self.answered:
+            self.linger()
+
+    def linger(self):
+        """Closing on someone who still sends can lose them the answer: say it is over, then let them finish."""
+        try:
+            self.wfile.flush()
+            self.connection.shutdown(socket.SHUT_WR)
+            self.connection.settimeout(2)
+            until = time.time() + 5
+            while time.time() < until and self.rfile.read1(1 << 16):
+                pass
+        except OSError:
+            pass
 
     do_GET = do_HEAD = do_POST = do_PUT = do_DELETE = answer
 

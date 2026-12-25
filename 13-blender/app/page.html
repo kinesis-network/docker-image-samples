@@ -329,6 +329,7 @@
         }
         const answer = await res.json().catch(() => ({}));
         if (res.status === 401 && path !== "sign-in") signIn();
+        if (res.status === 503 && !answer.error) throw new Error("The app is starting, or it was stopped in Kinesis. Try again in a minute.");
         if (!res.ok) throw new Error(answer.error || "Something went wrong (error " + res.status + ").");
         return answer;
       }
@@ -395,7 +396,13 @@
           const [width, height] = c.size.value.split("x").map(Number);
           return { start: +c.start.value, end: +c.end.value, width, height, samples: +c.samples.value, engine: c.engine.value };
         };
-        const begin = (more) => act(() => api("files/" + f.id + "/render", "POST", { ...settings(), ...more }));
+        const begin = (more) => {
+          const s = { ...settings(), ...more };
+          const was = c.now.settings;
+          const same = was && c.now.state !== "done" && Object.keys(s).every((k) => (k === "engine" ? (s[k] === "FILE" ? i.engine : s[k]) : s[k]) === was[k]);
+          if (c.now.done > 1 && !same && !confirm("This replaces the " + number(c.now.done) + " frames you have" + (c.now.video ? " and their video" : "") + ". Go on?")) return;
+          act(() => api("files/" + f.id + "/render", "POST", s));
+        };
         c.form.addEventListener("submit", (e) => (e.preventDefault(), begin({})));
         // The middle of the range: a first frame is often empty.
         c.test.addEventListener("click", () => {
@@ -439,6 +446,7 @@
       }
 
       function draw(c, f) {
+        c.now = f;
         const busy = ["queued", "rendering", "encoding"].includes(f.state);
         const image = f.total === 1;
         c.progress.hidden = !busy;

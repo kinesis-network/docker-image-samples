@@ -9,7 +9,7 @@ frame, render the rest on the GPU, download the video or the frames. `RENDER_PAS
 
 ```sh
 docker run --rm --gpus all -e NVIDIA_DRIVER_CAPABILITIES=all -e RENDER_PASSWORD=choose-one -v render:/work \
-  -p 8080:8080 kinesiscloud/blender:5.2.6-2
+  -p 8080:8080 kinesiscloud/blender:5.2.6-3
 ```
 
 The page signs in over HTTPS only, or on `localhost`. Files and frames are in `/work`; a render that was cut off goes
@@ -29,7 +29,7 @@ curl -H "$AUTH" -o scene.mp4 "$APP/api/files/<id>/video.mp4"
 ## The command line
 
 ```sh
-docker run --rm --gpus all -e NVIDIA_DRIVER_CAPABILITIES=all -v "$PWD:/work" kinesiscloud/blender:5.2.6-2 \
+docker run --rm --gpus all -e NVIDIA_DRIVER_CAPABILITIES=all -v "$PWD:/work" kinesiscloud/blender:5.2.6-3 \
   blender -b scene.blend -E CYCLES -o //frame_#### -a -- --cycles-device CUDA
 ```
 
