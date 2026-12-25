@@ -1,0 +1,12 @@
+name: Blender image
+on:
+  push:
+    paths: [13-blender/**, .github/workflows/blender.yml]
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions: { contents: read, packages: write }
+    steps:
+      - uses: actions/checkout@v4
+      - run: 13-blender/publish.sh
+        env: { GH_TOKEN: "${{ github.token }}" }
