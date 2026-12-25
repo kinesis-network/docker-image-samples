@@ -3,7 +3,7 @@
 set -euo pipefail
 IMAGE=kinesiscloud/blender
 # <Blender version>-<build>; a published tag is never overwritten.
-TAG=5.2.6-1
+TAG=5.2.6-3
 
 echo "$DOCKERHUB_TOKEN" | docker login -u kinesiscloud --password-stdin
 if docker buildx imagetools inspect "$IMAGE:$TAG" >/dev/null 2>&1; then

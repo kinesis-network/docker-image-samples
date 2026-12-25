@@ -1,0 +1,587 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Blender Render</title>
+    <style>
+      :root {
+        --bg: #f6f6f4;
+        --card: #fff;
+        --fg: #18181a;
+        --mute: #5f5f66;
+        --line: #dcdcd8;
+        --acc: #c2500a;
+        --accfg: #fff;
+        --err: #b3261e;
+        --warn: #7a4b00;
+        --stage: #16171a;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #111214;
+          --card: #1a1b1f;
+          --fg: #ededf0;
+          --mute: #a2a2ab;
+          --line: #303139;
+          --acc: #ff8f3f;
+          --accfg: #1a0d02;
+          --err: #ff8a80;
+          --warn: #f0b85a;
+          --stage: #08090a;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--fg);
+        font:
+          16px/1.5 system-ui,
+          -apple-system,
+          "Segoe UI",
+          Roboto,
+          sans-serif;
+      }
+      main {
+        max-width: 960px;
+        margin: 0 auto;
+        padding: 28px 16px 64px;
+      }
+      header {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 16px;
+        align-items: baseline;
+        justify-content: space-between;
+        margin-bottom: 20px;
+      }
+      h1 {
+        font-size: 1.5rem;
+        line-height: 1.2;
+        margin: 0;
+      }
+      h2 {
+        font-size: 1.05rem;
+        margin: 0;
+        overflow-wrap: anywhere;
+      }
+      p {
+        margin: 0;
+      }
+      .mute {
+        color: var(--mute);
+        font-size: 0.92rem;
+      }
+      .err {
+        color: var(--err);
+      }
+      .warn {
+        color: var(--warn);
+        font-size: 0.92rem;
+      }
+      input,
+      select,
+      button,
+      .button {
+        font: inherit;
+        color: var(--fg);
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        min-height: 42px;
+        padding: 8px 12px;
+      }
+      button,
+      .button {
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        text-decoration: none;
+        padding: 8px 16px;
+      }
+      .main {
+        background: var(--acc);
+        border-color: var(--acc);
+        color: var(--accfg);
+        font-weight: 600;
+      }
+      .plain {
+        background: none;
+        border-color: transparent;
+        color: var(--mute);
+        padding: 8px;
+      }
+      .plain:hover {
+        color: var(--fg);
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      :focus-visible {
+        outline: 2px solid var(--acc);
+        outline-offset: 2px;
+      }
+      #signIn {
+        max-width: 420px;
+        margin: 12vh auto 0;
+        display: grid;
+        gap: 12px;
+      }
+      #signIn .row input {
+        flex: 1;
+        min-width: 0;
+      }
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+      }
+      #drop {
+        display: block;
+        position: relative;
+        text-align: center;
+        border: 2px dashed var(--line);
+        border-radius: 14px;
+        padding: 36px 16px;
+        cursor: pointer;
+      }
+      #drop:hover,
+      #drop.over,
+      #drop:focus-within {
+        border-color: var(--acc);
+      }
+      #drop.over {
+        background: color-mix(in srgb, var(--acc) 8%, transparent);
+      }
+      #drop input {
+        position: absolute;
+        inset: 0;
+        opacity: 0;
+        cursor: pointer;
+        width: 100%;
+        height: 100%;
+      }
+      #drop strong {
+        display: block;
+        font-size: 1.15rem;
+      }
+      .bar {
+        height: 6px;
+        border-radius: 3px;
+        background: var(--line);
+        overflow: hidden;
+      }
+      .bar i {
+        display: block;
+        height: 100%;
+        width: 0;
+        background: var(--acc);
+        transition: width 0.4s;
+      }
+      #upload {
+        margin-top: 12px;
+        display: grid;
+        gap: 6px;
+      }
+      #message {
+        margin-top: 12px;
+      }
+      article {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        margin-top: 20px;
+        overflow: hidden;
+      }
+      .stage {
+        background: var(--stage);
+        display: flex;
+        justify-content: center;
+      }
+      .stage img,
+      .stage video {
+        display: block;
+        max-width: 100%;
+        max-height: 62vh;
+      }
+      .body {
+        padding: 16px;
+        display: grid;
+        gap: 14px;
+      }
+      .title {
+        display: flex;
+        gap: 12px;
+        justify-content: space-between;
+        align-items: start;
+      }
+      form.set {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        align-items: end;
+      }
+      form.set label {
+        display: grid;
+        gap: 4px;
+        font-size: 0.88rem;
+        color: var(--mute);
+      }
+      form.set input {
+        width: 6.5rem;
+      }
+      form.set .range {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+      }
+      .progress {
+        display: grid;
+        gap: 8px;
+        font-variant-numeric: tabular-nums;
+      }
+      footer {
+        margin-top: 28px;
+      }
+      @media (max-width: 520px) {
+        form.set label:not(.half) {
+          width: 100%;
+        }
+        form.set select {
+          width: 100%;
+        }
+        .body .row .main {
+          flex: 1 1 100%;
+          justify-content: center;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <form id="signIn" hidden>
+        <h1>Blender Render</h1>
+        <label for="password" class="mute">Paste the password from your app's page in Kinesis.</label>
+        <div class="row">
+          <input id="password" type="password" autocomplete="current-password" required />
+          <button class="main">Sign in</button>
+        </div>
+        <p id="signInError" class="err" role="alert"></p>
+      </form>
+      <div id="app" hidden>
+        <header>
+          <h1>Blender Render</h1>
+          <span id="machine" class="mute"></span>
+        </header>
+        <label id="drop">
+          <input id="pick" type="file" accept=".blend,.zip" />
+          <strong>Drop a .blend here, or choose one</strong>
+          <span class="mute">Are its textures in separate files? Upload a ZIP with the .blend and its folders.</span>
+        </label>
+        <div id="upload" hidden>
+          <span id="uploadText" class="mute" role="status"></span>
+          <div class="bar"><i id="uploadBar"></i></div>
+        </div>
+        <p id="message" class="err" role="alert"></p>
+        <div id="files"></div>
+        <footer class="mute" id="footer" hidden>
+          The GPU costs money while this app runs, also when nothing renders. Download your files, then stop the app in Kinesis.
+        </footer>
+      </div>
+    </main>
+    <script>
+      "use strict";
+      const $ = (id) => document.getElementById(id);
+      const make = (tag, props = {}, ...kids) => {
+        const el = Object.assign(document.createElement(tag), props);
+        el.append(...kids.filter((k) => k !== null && k !== undefined));
+        return el;
+      };
+      const number = (n) => n.toLocaleString("en-US");
+      const span = (seconds) => {
+        const s = Math.max(0, Math.round(seconds));
+        if (s < 60) return s + " s";
+        if (s < 3600) return Math.floor(s / 60) + " min " + (s % 60) + " s";
+        return Math.floor(s / 3600) + " h " + Math.round((s % 3600) / 60) + " min";
+      };
+      const size = (bytes) => (bytes < 1e9 ? Math.max(1, Math.round(bytes / 1e6)) + " MB" : (bytes / 1e9).toFixed(1) + " GB");
+
+      let machine = { gpu: null, eevee: true };
+      let free = Infinity;
+      let timer;
+      const cards = new Map();
+
+      async function api(path, method = "GET", body) {
+        let res;
+        try {
+          res = await fetch("/api/" + path, { method, body: body && JSON.stringify(body) });
+        } catch {
+          throw new Error("Couldn't reach the app. Is it still running in Kinesis?");
+        }
+        const answer = await res.json().catch(() => ({}));
+        if (res.status === 401 && path !== "sign-in") signIn();
+        if (res.status === 503 && !answer.error) throw new Error("The app is starting, or it was stopped in Kinesis. Try again in a minute.");
+        if (!res.ok) throw new Error(answer.error || "Something went wrong (error " + res.status + ").");
+        return answer;
+      }
+
+      function signIn() {
+        clearTimeout(timer);
+        $("app").hidden = true;
+        $("signIn").hidden = false;
+        $("password").focus();
+      }
+      $("signIn").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        $("signInError").textContent = "";
+        try {
+          await api("sign-in", "POST", { password: $("password").value });
+          $("password").value = "";
+          refresh();
+        } catch (error) {
+          $("signInError").textContent = error.message;
+        }
+      });
+
+      // ── One card for each file ──
+      const say = (error) => ($("message").textContent = error ? error.message : "");
+
+      function card(f) {
+        const c = { el: make("article"), stage: make("div", { className: "stage" }), id: f.id, shown: "" };
+        const i = f.info;
+        const kept = f.settings;
+        c.start = make("input", { type: "number", min: 0, step: 1, value: i.start, required: true, ariaLabel: "First frame" });
+        c.end = make("input", { type: "number", min: 0, step: 1, value: i.end, required: true, ariaLabel: "Last frame" });
+        c.size = make("select");
+        for (const part of [1, 0.5, 0.25]) {
+          const [w, h] = [Math.round(i.width * part), Math.round(i.height * part)];
+          if (w >= 16 && h >= 16) c.size.append(make("option", { value: w + "x" + h }, w + " × " + h + (part === 1 ? "" : part === 0.5 ? " (half)" : " (quarter)")));
+        }
+        // A file that isn't set to Cycles keeps its look in its own engine, where the machine can run that on the GPU.
+        c.engine = make("select", {}, make("option", { value: "FILE" }, i.engine === "BLENDER_EEVEE" ? "EEVEE" : i.engine === "BLENDER_WORKBENCH" ? "Workbench" : "As in the file"), make("option", { value: "CYCLES" }, "Cycles"));
+        c.engine.value = i.engine === "CYCLES" || !machine.eevee ? "CYCLES" : "FILE";
+        c.samples = make("input", { type: "number", min: 1, step: 1, value: i.engine === "CYCLES" ? i.samples : 128, required: true });
+        if (kept) {
+          if (kept.end > kept.start || i.start === i.end) [c.start.value, c.end.value] = [kept.start, kept.end];
+          if ([...c.size.options].some((o) => o.value === kept.width + "x" + kept.height)) c.size.value = kept.width + "x" + kept.height;
+          c.engine.value = kept.engine === "CYCLES" ? "CYCLES" : "FILE";
+          c.samples.value = kept.samples;
+        }
+        const samples = make("label", { className: "half" }, "Samples", c.samples);
+        const engine = make("label", {}, "Engine", c.engine);
+        engine.hidden = i.engine === "CYCLES";
+        c.slow = make("p", { className: "warn" }, "This machine runs " + c.engine.options[0].text + " without its GPU, which is slow. Cycles uses the GPU, but the picture can look different: test one frame first.");
+        const sync = () => {
+          samples.hidden = c.engine.value !== "CYCLES";
+          c.slow.hidden = i.engine === "CYCLES" || machine.eevee;
+        };
+        c.engine.addEventListener("change", sync);
+        sync();
+
+        c.test = make("button", { type: "button" }, "Test one frame");
+        c.go = make("button", { className: "main" }, i.start === i.end ? "Render image" : "Render video");
+        c.form = make("form", { className: "set" }, make("label", {}, "Frames", make("span", { className: "range" }, c.start, "to", c.end)), make("label", {}, "Size", c.size), engine, samples);
+        c.form.id = "set-" + f.id;
+        c.go.setAttribute("form", c.form.id);
+        const settings = () => {
+          const [width, height] = c.size.value.split("x").map(Number);
+          return { start: +c.start.value, end: +c.end.value, width, height, samples: +c.samples.value, engine: c.engine.value };
+        };
+        const begin = (more) => {
+          const s = { ...settings(), ...more };
+          const was = c.now.settings;
+          const same = was && c.now.state !== "done" && Object.keys(s).every((k) => (k === "engine" ? (s[k] === "FILE" ? i.engine : s[k]) : s[k]) === was[k]);
+          if (c.now.done > 1 && !same && !confirm("This replaces the " + number(c.now.done) + " frames you have" + (c.now.video ? " and their video" : "") + ". Go on?")) return;
+          act(() => api("files/" + f.id + "/render", "POST", s));
+        };
+        c.form.addEventListener("submit", (e) => (e.preventDefault(), begin({})));
+        // The middle of the range: a first frame is often empty.
+        c.test.addEventListener("click", () => {
+          if (!c.form.reportValidity()) return;
+          const s = settings();
+          const middle = Math.floor((s.start + Math.max(s.start, s.end)) / 2);
+          begin({ start: middle, end: middle });
+        });
+
+        c.del = make("button", { type: "button", className: "plain", ariaLabel: "Delete " + f.name }, "Delete");
+        c.del.addEventListener("click", () => {
+          if (confirm("Delete " + f.name + " and its frames?")) act(() => api("files/" + f.id, "DELETE"));
+        });
+        c.stop = make("button", { type: "button" }, "Stop");
+        c.stop.addEventListener("click", () => act(() => api("files/" + f.id + "/stop", "POST")));
+
+        c.fill = make("i");
+        c.text = make("span", { role: "status" });
+        c.progress = make("div", { className: "progress" }, c.text, make("div", { className: "bar" }, c.fill));
+        c.error = make("p", { className: "err" });
+        c.result = make("p", { className: "mute" });
+        const link = (text, file, more = "") => make("a", { className: "button" + more, href: "/api/files/" + f.id + "/" + file, download: "" }, text);
+        c.video = link("Download video", "video.mp4?download", " main");
+        c.image = link("Download image", "image.png");
+        c.zip = link("Download frames (ZIP)", "frames.zip");
+        c.log = make("a", { className: "button plain", href: "/api/files/" + f.id + "/log.txt", target: "_blank" }, "Open the log");
+        c.downloads = make("div", { className: "row" }, c.video, c.image, c.zip, c.log);
+        c.buttons = make("div", { className: "row" }, c.go, c.test, c.stop);
+
+        const facts = [i.start === i.end ? "1 frame" : number(Math.floor((i.end - i.start) / i.step) + 1) + " frames", +i.fps.toFixed(2) + " fps", i.width + " × " + i.height];
+        const body = make("div", { className: "body" }, make("div", { className: "title" }, make("div", {}, make("h2", {}, f.name), make("p", { className: "mute" }, facts.join(" · "))), c.del));
+        if (!i.camera) body.append(make("p", { className: "err" }, "This file has no camera. Add one in Blender and upload it again."));
+        if (i.missing.length) {
+          const names = i.missing.slice(0, 4).join(", ") + (i.missing.length > 4 ? " and " + (i.missing.length - 4) + " more" : "");
+          body.append(make("p", { className: "warn" }, "Not in the upload: " + names + ". In Blender, choose File > External Data > Pack Resources, or upload a ZIP with the .blend and its folders."));
+        }
+        body.append(c.progress, c.error, c.result, c.downloads, c.slow, c.form, c.buttons);
+        c.el.append(c.stage, body);
+        c.camera = i.camera;
+        return c;
+      }
+
+      function draw(c, f) {
+        c.now = f;
+        const busy = ["queued", "rendering", "encoding"].includes(f.state);
+        const image = f.total === 1;
+        c.progress.hidden = !busy;
+        c.stop.hidden = !busy;
+        c.form.hidden = c.go.hidden = c.test.hidden = busy || !c.camera;
+        if (c.slow && busy) c.slow.hidden = true;
+        else if (!busy) c.engine.dispatchEvent(new Event("change"));
+        if (busy) {
+          c.fill.style.width = (f.state === "encoding" ? 100 : (100 * f.done) / f.total) + "%";
+          const on = f.device ? " on " + (f.device === "CPU" ? "the processor (no GPU found, so this is slow)" : f.device.replace(/ \((CUDA|OPTIX)\)$/, "")) : "";
+          c.text.textContent =
+            f.state === "queued" ? "Waiting for the render before it"
+            : f.state === "encoding" ? "Making the video"
+            : image ? "Rendering one frame" + on
+            : "Frame " + number(Math.min(f.done + 1, f.total)) + " of " + number(f.total) + on + (f.left ? ", about " + span(f.left) + " left" : "");
+        }
+        c.error.textContent = f.error || "";
+        c.error.hidden = !f.error;
+        c.result.textContent =
+          f.state === "done" ? (image ? "Frame " + f.settings.start + " rendered in " + span(f.took) : number(f.total) + " frames rendered in " + span(f.took))
+          : f.state === "stopped" ? "Stopped at " + number(f.done) + " of " + number(f.total) + " frames. Render again with the same settings to go on from there."
+          : "";
+        c.result.hidden = !c.result.textContent;
+        c.video.hidden = busy || !f.video;
+        c.image.hidden = busy || !image || !f.done;
+        c.zip.hidden = busy || image || !f.done;
+        c.log.hidden = f.state !== "failed";
+        // One main button: get the video once it's there, else make it.
+        c.go.classList.toggle("main", c.video.hidden);
+        c.downloads.hidden = [c.video, c.image, c.zip, c.log].every((b) => b.hidden);
+
+        // The picture on top: the video once it's there, else the newest frame.
+        const at = "/api/files/" + f.id + "/";
+        const want = !busy && f.video ? "video:" + f.took : f.done ? "frame:" + f.frame + ":" + JSON.stringify(f.settings) : "";
+        if (want === c.shown) return;
+        c.shown = want;
+        if (!want) return busy || c.stage.replaceChildren();
+        if (want.startsWith("video")) return c.stage.replaceChildren(make("video", { src: at + "video.mp4?" + encodeURIComponent(want), controls: true, loop: true, muted: true, autoplay: true, playsInline: true }));
+        const picture = make("img", { alt: "Frame " + Number(f.frame) });
+        // Swapped once loaded, so the page doesn't jump between frames.
+        picture.onload = () => c.shown === want && c.stage.replaceChildren(picture);
+        picture.src = at + "preview.jpg?" + encodeURIComponent(want);
+      }
+
+      async function refresh() {
+        clearTimeout(timer);
+        let wait = 15000;
+        try {
+          const now = await api("files");
+          machine = now.machine;
+          free = now.free;
+          $("signIn").hidden = true;
+          $("app").hidden = false;
+          $("machine").textContent = machine.gpu || "No GPU: renders run on the processor and are slow";
+          $("footer").hidden = !machine.gpu;
+          const ids = new Set(now.files.map((f) => f.id));
+          for (const [id, c] of cards) if (!ids.has(id)) c.el.remove(), cards.delete(id);
+          for (const f of [...now.files].reverse()) {
+            if (!cards.has(f.id)) {
+              cards.set(f.id, card(f));
+              $("files").prepend(cards.get(f.id).el);
+            }
+            draw(cards.get(f.id), f);
+            if (["queued", "rendering", "encoding"].includes(f.state)) wait = 1500;
+          }
+          if (offline) say();
+          offline = false;
+        } catch (error) {
+          if (!$("signIn").hidden) return;
+          $("app").hidden = false;
+          offline = true;
+          wait = 5000;
+          say(error);
+        }
+        timer = setTimeout(refresh, wait);
+      }
+      let offline = false;
+
+      async function act(what) {
+        say();
+        try {
+          await what();
+        } catch (error) {
+          say(error);
+        }
+        refresh();
+      }
+
+      // ── Upload ──
+      let sending = false;
+      function send(file) {
+        if (!file || sending) return;
+        say();
+        if (!/\.(blend|zip)$/i.test(file.name)) return say(new Error("Choose a .blend file, or a ZIP with a .blend and its textures."));
+        if (file.size > free) return say(new Error("There is not enough disk space for this file. Delete files you no longer need, then try again."));
+        sending = true;
+        $("upload").hidden = false;
+        $("pick").disabled = true;
+        const x = new XMLHttpRequest();
+        const progress = (sent) => {
+          $("uploadBar").style.width = (100 * sent) / file.size + "%";
+          $("uploadText").textContent = sent < file.size ? "Uploading " + file.name + ": " + size(sent) + " of " + size(file.size) : "Opening " + file.name + " in Blender";
+        };
+        const end = (error) => {
+          sending = false;
+          $("upload").hidden = true;
+          $("pick").disabled = false;
+          $("pick").value = "";
+          say(error);
+          refresh();
+        };
+        progress(0);
+        x.upload.onprogress = (e) => progress(e.loaded);
+        x.upload.onload = () => progress(file.size);
+        x.onload = () => {
+          if (x.status === 201) return end();
+          let why = "";
+          try {
+            why = JSON.parse(x.responseText).error;
+          } catch {}
+          end(new Error(why || "The upload failed (error " + x.status + "). Try again."));
+        };
+        x.onerror = () => end(new Error("The upload was cut off. Check your connection and try again."));
+        x.open("PUT", "/api/files?name=" + encodeURIComponent(file.name));
+        x.send(file);
+      }
+      $("pick").addEventListener("change", (e) => send(e.target.files[0]));
+      const drop = $("drop");
+      for (const type of ["dragenter", "dragover"]) drop.addEventListener(type, (e) => (e.preventDefault(), drop.classList.add("over")));
+      for (const type of ["dragleave", "drop"]) drop.addEventListener(type, (e) => (e.preventDefault(), drop.classList.remove("over")));
+      drop.addEventListener("drop", (e) => send(e.dataTransfer.files[0]));
+      // A file dropped beside the box would replace the page.
+      for (const type of ["dragover", "drop"]) window.addEventListener(type, (e) => e.preventDefault());
+
+      refresh();
+    </script>
+  </body>
+</html>
