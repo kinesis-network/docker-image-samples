@@ -1,4 +1,5 @@
-# Blender without a screen, ffmpeg and Python: for GPU rendering on Kinesis.
+# Blender without a screen, ffmpeg and Python: for GPU rendering on Kinesis. It starts the Blender
+# Render app (app/): a page that takes a .blend and gives back the video.
 # Published as kinesiscloud/blender on Docker Hub (.github/workflows/blender.yml).
 FROM debian:bookworm-slim AS fetch
 ARG BLENDER_VERSION=5.2.6
@@ -18,5 +19,7 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
     && rm -rf /var/lib/apt/lists/*
 COPY --from=fetch /opt/blender /opt/blender
 RUN ln -s /opt/blender/blender /usr/local/bin/blender && blender --version && ffmpeg -version | head -1
+COPY app /opt/render
 WORKDIR /work
-CMD ["blender", "--version"]
+EXPOSE 8080
+CMD ["python3", "/opt/render/server.py"]
